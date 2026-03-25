@@ -1,0 +1,1797 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Zeichenprogramm (Browser)</title>
+
+  <style>
+    :root{
+      --canvas-w: 800px;
+      --canvas-h: 500px;
+      --panel-w: 320px;
+
+      --bg: #f6f6f6;
+      --border: #d0d0d0;
+      --text: #111;
+      --muted: #666;
+      --accent: #2b7cff;
+
+      /* App-Look */
+      --surface: #ffffff;
+      --shadow: 0 18px 55px rgba(0,0,0,.10);
+      --radius: 16px;
+      --gap: 14px;
+    }
+
+    html, body{ height: 100%; }
+
+    body{
+      margin:0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(1200px 600px at 20% 0%, rgba(43,124,255,.10), transparent 60%),
+        radial-gradient(1000px 600px at 90% 20%, rgba(0,0,0,.06), transparent 55%),
+        var(--bg);
+    }
+
+    .app{
+      max-width: calc(var(--canvas-w) + var(--panel-w) + 30px);
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    /* Menubar */
+    .menubar{
+      display:flex;
+      gap: 10px;
+      padding: 10px;
+      background: rgba(255,255,255,.85);
+      border: 1px solid rgba(0,0,0,.06);
+      border-radius: var(--radius);
+      box-shadow: 0 8px 24px rgba(0,0,0,.06);
+
+      position: sticky;
+      top: 10px;
+      z-index: 10;
+      backdrop-filter: blur(8px);
+    }
+    .menu{ position: relative; }
+    .menu > button{
+      border: 1px solid rgba(0,0,0,.10);
+      background: white;
+      padding: 8px 12px;
+      border-radius: 10px;
+      cursor:pointer;
+      user-select: none;
+    }
+    .menu > button:active{ transform: translateY(1px); }
+
+    .dropdown{
+      position:absolute;
+      top: 44px;
+      left:0;
+      background:white;
+      border:1px solid rgba(0,0,0,.10);
+      border-radius: 12px;
+      padding: 6px;
+      box-shadow: 0 16px 45px rgba(0,0,0,.12);
+      display:none;
+      min-width: 220px;
+    }
+    .dropdown.open{ display:block; }
+    .dropdown button{
+      width:100%;
+      text-align:left;
+      border:none;
+      background:transparent;
+      padding: 8px 10px;
+      border-radius: 10px;
+      cursor:pointer;
+    }
+    .dropdown button:hover{ background: #f0f4ff; }
+    .dropdown .sep{
+      height:1px;
+      background: rgba(0,0,0,.10);
+      margin: 6px 4px;
+    }
+    .dropdown button.disabled{
+      color: var(--muted);
+      cursor: default;
+    }
+    .dropdown button.disabled:hover{ background: transparent; }
+
+    /* Layout: Canvas + Panel */
+    .wrap{
+      margin-top: var(--gap);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) var(--panel-w);
+      gap: var(--gap);
+      align-items: stretch;
+    }
+
+    .left, .right{
+      background: rgba(255,255,255,.92);
+      border: 1px solid rgba(0,0,0,.08);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .left{
+      padding: 10px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+    }
+
+    /* Panel */
+    .right{
+      display:flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    /* Log Panel */
+    .log{
+      flex: 1;
+      min-height: 0;
+      display:flex;
+      flex-direction: column;
+      border-bottom: 1px solid rgba(0,0,0,.08);
+    }
+
+    .logbar{
+      display:flex;
+      align-items:center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px;
+      border-bottom: 1px solid rgba(0,0,0,.08);
+      background: rgba(255,255,255,.75);
+      flex: 0 0 auto;
+    }
+    .logtitle{
+      font-weight: 600;
+      font-size: 13px;
+      color: rgba(0,0,0,.72);
+    }
+    .logtoggle{
+      border: 1px solid rgba(0,0,0,.12);
+      background: white;
+      padding: 6px 10px;
+      border-radius: 10px;
+      cursor:pointer;
+      font-size: 12px;
+    }
+    .logtoggle:active{ transform: translateY(1px); }
+
+    /* ✅ NEU: Wrapper für das Textarea, damit kein Margin das Flex-Layout sprengt */
+    .logbody{
+      flex: 1;
+      min-height: 0;
+      padding: 10px;
+      box-sizing: border-box;
+      display:flex;
+    }
+
+    textarea{
+      width:100%;
+      height: 100%;          /* ✅ füllt exakt den verfügbaren Platz */
+      min-height: 0;         /* ✅ erlaubt korrektes Shrinking in Flex */
+      resize:none;
+      border: 1px solid rgba(0,0,0,.12);
+      border-radius: 12px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+      line-height: 1.35;
+      box-sizing: border-box;
+      background: #fbfbfb;
+      margin: 0;             /* ✅ wichtig: kein Margin im Flex-Layout */
+    }
+
+    .entry{
+      padding: 10px;
+      flex: 0 0 auto;
+    }
+
+    .entryrow{
+      display:flex;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    input[type="text"]{
+      width:100%;
+      border: 1px solid rgba(0,0,0,.12);
+      border-radius: 12px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 13px;
+      box-sizing: border-box;
+      background: #fbfbfb;
+    }
+
+    .runbtn{
+      border: 1px solid rgba(0,0,0,.12);
+      background: rgba(43,124,255,.10);
+      color: rgba(0,0,0,.85);
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+      white-space: nowrap;
+      min-width: 108px;
+      font-weight: 600;
+    }
+    .runbtn:hover{ background: rgba(43,124,255,.16); }
+    .runbtn:active{ transform: translateY(1px); }
+
+    input[type="text"]:focus, textarea:focus{
+      outline: none;
+      border-color: rgba(43,124,255,.55);
+      box-shadow: 0 0 0 4px rgba(43,124,255,.12);
+      background: white;
+    }
+
+    .hint{
+      font-size: 12px;
+      color: var(--muted);
+      padding: 0 10px 12px;
+      flex: 0 0 auto;
+    }
+
+    /* SVG Canvas: responsive via viewBox */
+    svg#stage{
+      width: min(100%, var(--canvas-w));
+      height: auto;
+      aspect-ratio: 800 / 500;
+      display:block;
+      background: white;
+      border-radius: 12px;
+      border: 1px solid rgba(0,0,0,.08);
+      max-height: var(--canvas-h);
+    }
+
+    /* Log einklappen */
+    #logPanel.collapsed{ flex: 0 0 auto; }
+    #logPanel.collapsed .logbody{ display:none; } /* ✅ angepasst: logbody statt textarea */
+    #logPanel.collapsed{ border-bottom: 1px solid rgba(0,0,0,.08); }
+    #logPanel.collapsed .logbar{ border-bottom: none; }
+
+    /* Modal */
+    .modal-backdrop{
+      position: fixed;
+      inset:0;
+      background: rgba(0,0,0,.25);
+      display:none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 20px;
+    }
+    .modal-backdrop.open{ display:flex; }
+    .modal{
+      width: min(860px, 95vw);
+      max-height: min(680px, 90vh);
+      overflow:auto;
+      background:white;
+      border: 1px solid rgba(0,0,0,.10);
+      border-radius: 14px;
+      box-shadow: 0 20px 60px rgba(0,0,0,.18);
+    }
+    .modal header{
+      display:flex;
+      justify-content: space-between;
+      align-items:center;
+      padding: 12px 14px;
+      border-bottom: 1px solid rgba(0,0,0,.10);
+      position: sticky;
+      top:0;
+      background:white;
+    }
+    .modal header h2{
+      margin:0;
+      font-size: 16px;
+    }
+    .modal header button{
+      border: 1px solid rgba(0,0,0,.12);
+      background: white;
+      padding: 6px 10px;
+      border-radius: 10px;
+      cursor:pointer;
+    }
+    .modal .content{ padding: 14px; }
+
+    .row{
+      display:flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    select{
+      border: 1px solid rgba(0,0,0,.12);
+      border-radius: 10px;
+      padding: 8px 10px;
+      background: white;
+    }
+    .listbox{
+      width:100%;
+      border:1px solid rgba(0,0,0,.12);
+      border-radius: 10px;
+      background: #fbfbfb;
+      padding: 0;
+      margin: 0;
+      list-style:none;
+      max-height: 260px;
+      overflow:auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+    }
+    .listbox li{
+      padding: 8px 10px;
+      border-bottom: 1px solid #eee;
+      cursor:pointer;
+      white-space: pre;
+    }
+    .listbox li:hover{ background: #f0f4ff; }
+    .cardtable{
+      width:100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    .cardtable td{
+      padding: 8px 10px;
+      border-bottom: 1px solid #eee;
+      vertical-align: top;
+    }
+    .cardtable td:first-child{
+      width: 170px;
+      color: var(--muted);
+    }
+    .muted{ color: var(--muted); }
+    .kbd{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      border: 1px solid rgba(0,0,0,.14);
+      background: #fafafa;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .file-input{ display:none; }
+
+    /* Responsive */
+    @media (max-width: 980px){
+      .wrap{ grid-template-columns: 1fr; }
+      .right{ min-height: 320px; }
+    }
+
+    @media (max-width: 520px){
+      .menubar{ flex-wrap: wrap; gap: 8px; }
+      .menu > button{ padding: 8px 10px; }
+      .runbtn{ min-width: 96px; padding: 10px 10px; }
+      .log{ min-height: 260px; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app">
+
+    <div class="menubar">
+      <div class="menu" data-menu="datei">
+        <button type="button">Datei ▾</button>
+        <div class="dropdown" role="menu">
+          <button type="button" id="btnSaveAs">Speichern als…</button>
+          <button type="button" id="btnImport">Importiere Datei…</button>
+          <div class="sep"></div>
+		  <button type="button" id="btnExportSvg">SVG exportieren…</button>
+		  <button type="button" id="btnExportPng">PNG exportieren…</button>
+		  <div class="sep"></div>
+		  <button type="button" id="btnAxes">Achsen umschalten</button>
+          <button type="button" id="btnReset">Reset</button>
+          <div class="sep"></div>
+          <button type="button" id="btnAbout" class="disabled">Hinweis: Browser-App</button>
+        </div>
+      </div>
+
+      <div class="menu" data-menu="hilfe">
+        <button type="button">Hilfe ▾</button>
+        <div class="dropdown" role="menu">
+          <button type="button" id="btnHelp">Hilfe öffnen (F1)</button>
+        </div>
+      </div>
+
+      <div class="menu" data-menu="objekte">
+        <button type="button">Objekte ▾</button>
+        <div class="dropdown" role="menu" id="objekteDropdown">
+          <button type="button" id="btnObjRefresh">Objektliste aktualisieren</button>
+          <button type="button" id="btnObjReset">Reset</button>
+          <div class="sep"></div>
+          <button type="button" class="disabled">(keine Objekte)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <div class="left">
+        <svg id="stage" viewBox="0 0 800 500" xmlns="http://www.w3.org/2000/svg" aria-label="Zeichenfläche">
+          <rect x="0" y="0" width="800" height="500" fill="white"></rect>
+          <g id="axes" aria-label="Achsen"></g>
+          <g id="shapes" aria-label="Formen"></g>
+          <g id="markers" aria-label="Gruppenmarker"></g>
+        </svg>
+      </div>
+
+      <div class="right">
+        <div class="log" id="logPanel">
+          <div class="logbar">
+            <div class="logtitle">Log</div>
+            <button type="button" class="logtoggle" id="btnToggleLog" aria-expanded="true">
+              Log einklappen
+            </button>
+          </div>
+
+          <!-- ✅ NEU: Wrapper, damit nichts überläuft -->
+          <div class="logbody">
+            <textarea id="output" readonly></textarea>
+          </div>
+        </div>
+
+        <div class="entry">
+          <div class="entryrow">
+            <input type="text" id="entry" placeholder='z.B. k1 = Kreis()' />
+            <button type="button" id="btnRun" class="runbtn" title="Befehl ausführen">Ausführen</button>
+          </div>
+        </div>
+
+        <div class="hint">
+          Enter ausführen • <span class="kbd">F1</span> Hilfe • Export/Import als .zcmd • SVG/PNG exportiert die aktuelle Zeichnung
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <input class="file-input" type="file" id="fileImport" accept=".zcmd,.txt" />
+
+  <!-- Modal: Hilfe -->
+  <div class="modal-backdrop" id="helpBackdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <header>
+        <h2 id="helpTitle">Hilfe</h2>
+        <button type="button" id="helpClose">Schließen</button>
+      </header>
+      <div class="content">
+        <div class="row">
+          <label><b>Thema:</b>
+            <select id="helpTopic">
+              <option>Objekt</option>
+              <option>Kreis</option>
+              <option>Rechteck</option>
+              <option>Dreieck</option>
+              <option>Gruppe</option>
+              <option>Allgemein</option>
+            </select>
+          </label>
+
+          <label><b>Objekt:</b>
+            <select id="helpObject">
+              <option>(keins)</option>
+            </select>
+          </label>
+        </div>
+
+        <p class="muted" id="helpInfo" style="margin-top:10px;margin-bottom:10px;"></p>
+
+        <div><b>Beispielbefehle (klicken = in Eingabe übernehmen):</b></div>
+        <ul class="listbox" id="helpCmds" style="margin-top:8px;"></ul>
+
+        <div style="margin-top:14px;"><b>Farben (Beispiele, nur Übersicht):</b></div>
+        <div class="muted" style="margin-top:6px;">
+          red, blue, green, gold, black, white, lightblue, lightgreen, orange, purple, gray
+        </div>
+
+        <div style="margin-top:14px;" class="muted">
+          Tipp: Achsen an/aus mit <span class="kbd">achsen(true/false)</span> oder <span class="kbd">achsenUmschalten()</span>.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Objektkarte -->
+  <div class="modal-backdrop" id="cardBackdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cardTitle">
+      <header>
+        <h2 id="cardTitle">Objektkarte</h2>
+        <button type="button" id="cardClose">Schließen</button>
+      </header>
+      <div class="content">
+        <table class="cardtable" id="cardTable"></table>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // -----------------------------
+  // Konfiguration / Signatur
+  // -----------------------------
+  const CANVAS_W = 800, CANVAS_H = 500;
+  const FILE_MAGIC = "ZEICHENPROGRAMM_COMMANDS_V1";
+
+  // Import/Export Verhalten:
+  // - Nach Import sollen die geladenen Befehle auch wieder exportierbar sein:
+  const IMPORT_SCHREIBT_IN_HISTORY = true;
+  // - Reset soll die history leeren? (meist nein; optional auf true stellen)
+  const RESET_LEERT_HISTORY = false;
+
+  // -----------------------------
+  // DOM Helpers
+  // -----------------------------
+  const $ = (sel) => document.querySelector(sel);
+  const output = $("#output");
+  const entry = $("#entry");
+  const btnRun = $("#btnRun");
+  const logPanel = $("#logPanel");
+  const btnToggleLog = $("#btnToggleLog");
+
+  const axesG = $("#axes");
+  const shapesG = $("#shapes");
+  const markersG = $("#markers");
+
+  function log(msg){
+    output.value += msg + "\n";
+    output.scrollTop = output.scrollHeight;
+  }
+
+  // -----------------------------
+  // Koordinaten
+  // Welt: (0,0) Mitte, y nach oben
+  // SVG: (0,0) links oben, y nach unten
+  // -----------------------------
+  function worldToCanvas(xw, yw){
+    const cx = CANVAS_W/2 + xw;
+    const cy = CANVAS_H/2 - yw;
+    return {cx, cy};
+  }
+
+  // -----------------------------
+  // Achsen ein/aus
+  // -----------------------------
+  let axesVisible = true;
+
+  function drawAxes(){
+    axesG.innerHTML = "";
+    if(!axesVisible) return;
+    const midX = CANVAS_W/2, midY = CANVAS_H/2;
+
+    axesG.appendChild(svgLine(0, midY, CANVAS_W, midY, "#cccccc"));
+    axesG.appendChild(svgLine(midX, 0, midX, CANVAS_H, "#cccccc"));
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("cx", midX);
+    dot.setAttribute("cy", midY);
+    dot.setAttribute("r", 3);
+    dot.setAttribute("fill", "#666666");
+    axesG.appendChild(dot);
+  }
+
+  function achsen(an){
+    axesVisible = !!an;
+    drawAxes();
+    log(`Achsen: ${axesVisible ? "an" : "aus"}`);
+  }
+  function achsenUmschalten(){
+    achsen(!axesVisible);
+  }
+
+  // -----------------------------
+  // SVG helpers
+  // -----------------------------
+  function svgLine(x1,y1,x2,y2, stroke){
+    const el = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    el.setAttribute("x1", x1);
+    el.setAttribute("y1", y1);
+    el.setAttribute("x2", x2);
+    el.setAttribute("y2", y2);
+    el.setAttribute("stroke", stroke);
+    return el;
+  }
+
+  function svgCircle(cx,cy,r, fill, stroke){
+    const el = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    el.setAttribute("cx", cx);
+    el.setAttribute("cy", cy);
+    el.setAttribute("r", r);
+    el.setAttribute("fill", fill ?? "none");
+    el.setAttribute("stroke", stroke ?? "none");
+    return el;
+  }
+
+  function svgPolygon(points, fill, stroke){
+    const el = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    el.setAttribute("points", points);
+    el.setAttribute("fill", fill ?? "none");
+    el.setAttribute("stroke", stroke ?? "none");
+    return el;
+  }
+
+  // -----------------------------
+  // History (für Export)
+  // -----------------------------
+  const history = [];
+  function historyAdd(line){
+    const s = (line ?? "").replace(/\n+$/,"").trim();
+    if(!s) return;
+    history.push(s);
+  }
+  function historyClear(){
+    history.length = 0;
+  }
+
+  // -----------------------------
+  // Gruppen-Sperre
+  // -----------------------------
+  class GesperrtInGruppe extends Error {}
+
+  class FormBase{
+    constructor(){
+      this._gruppe = null;
+      this._type = "FormBase";
+    }
+    _checkGroup(){
+      if(this._gruppe){
+        throw new GesperrtInGruppe("Dieses Objekt ist Teil einer Gruppe. Bitte die Gruppe bewegen oder auflösen.");
+      }
+    }
+    _setPositionInternal(x,y){ throw new Error("Not implemented"); }
+    _addAngleInternal(dw){}
+    _setAngleInternal(w){}
+  }
+
+  // -----------------------------
+  // Formen
+  // -----------------------------
+  class Kreis extends FormBase{
+    constructor(x=0,y=0,r=20, fill="green", outline="black"){
+      super();
+      this._type = "Kreis";
+      this.x = Number(x); this.y = Number(y); this.r = Number(r);
+      this.fill = fill; this.outline = outline;
+
+      const {cx,cy} = worldToCanvas(this.x,this.y);
+      this._el = svgCircle(cx,cy,this.r,this.fill,this.outline);
+      shapesG.appendChild(this._el);
+    }
+    _update(){
+      const {cx,cy} = worldToCanvas(this.x,this.y);
+      this._el.setAttribute("cx", cx);
+      this._el.setAttribute("cy", cy);
+      this._el.setAttribute("r", this.r);
+    }
+    bewege(dx,dy){
+      this._checkGroup();
+      this.x += Number(dx); this.y += Number(dy);
+      this._update();
+    }
+    setzeFuellfarbe(farbe){
+      this._checkGroup();
+      this.fill = String(farbe);
+      this._el.setAttribute("fill", this.fill);
+    }
+    setzeRandfarbe(farbe){
+      this._checkGroup();
+      this.outline = String(farbe);
+      this._el.setAttribute("stroke", this.outline);
+    }
+    aendereRadius(dr){
+      this._checkGroup();
+      this.r = Math.max(1, this.r + Number(dr));
+      this._update();
+    }
+    setzeRadius(r){
+      this._checkGroup();
+      this.r = Math.max(1, Number(r));
+      this._update();
+    }
+    setzePosition(x,y){
+      this._checkGroup();
+      this.x = Number(x); this.y = Number(y);
+      this._update();
+    }
+    _setPositionInternal(x,y){
+      this.x = Number(x); this.y = Number(y);
+      this._update();
+    }
+    toString(){
+      return `Kreis(x=${this.x.toFixed(1)}, y=${this.y.toFixed(1)}, r=${this.r.toFixed(1)})`;
+    }
+  }
+
+  class Rechteck extends FormBase{
+    constructor(x=0,y=0,b=60,h=30,w=0, fill="gold", outline="black"){
+      super();
+      this._type = "Rechteck";
+      this.x=Number(x); this.y=Number(y);
+      this.b=Number(b); this.h=Number(h);
+      this.w=Number(w);
+      this.fill=fill; this.outline=outline;
+
+      this._el = svgPolygon(this._calcPointsStr(), this.fill, this.outline);
+      shapesG.appendChild(this._el);
+    }
+    _calcPoints(){
+      const hx = this.b/2, hy = this.h/2;
+      const corners = [[-hx,-hy],[hx,-hy],[hx,hy],[-hx,hy]];
+      const rad = this.w * Math.PI/180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      const pts = [];
+      for(const [lx,ly] of corners){
+        const rx = lx*cos - ly*sin;
+        const ry = lx*sin + ly*cos;
+        const wx = this.x + rx;
+        const wy = this.y + ry;
+        const {cx,cy} = worldToCanvas(wx,wy);
+        pts.push([cx,cy]);
+      }
+      return pts;
+    }
+    _calcPointsStr(){
+      return this._calcPoints().map(([x,y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+    }
+    _update(){ this._el.setAttribute("points", this._calcPointsStr()); }
+    bewege(dx,dy){
+      this._checkGroup();
+      this.x += Number(dx); this.y += Number(dy);
+      this._update();
+    }
+    setzeFuellfarbe(farbe){
+      this._checkGroup();
+      this.fill = String(farbe);
+      this._el.setAttribute("fill", this.fill);
+    }
+    setzeRandfarbe(farbe){
+      this._checkGroup();
+      this.outline = String(farbe);
+      this._el.setAttribute("stroke", this.outline);
+    }
+    setzePosition(x,y){
+      this._checkGroup();
+      this.x = Number(x); this.y = Number(y);
+      this._update();
+    }
+    setzeBreite(b){
+      this._checkGroup();
+      this.b = Math.max(1, Number(b));
+      this._update();
+    }
+    setzeHoehe(h){
+      this._checkGroup();
+      this.h = Math.max(1, Number(h));
+      this._update();
+    }
+    aendereBreite(db){
+      this._checkGroup();
+      this.b = Math.max(1, this.b + Number(db));
+      this._update();
+    }
+    aendereHoehe(dh){
+      this._checkGroup();
+      this.h = Math.max(1, this.h + Number(dh));
+      this._update();
+    }
+    setzeWinkel(w){
+      this._checkGroup();
+      this.w = Number(w);
+      this._update();
+    }
+    aendereWinkel(dw){
+      this._checkGroup();
+      this.w += Number(dw);
+      this._update();
+    }
+    _setPositionInternal(x,y){
+      this.x = Number(x); this.y = Number(y);
+      this._update();
+    }
+    _addAngleInternal(dw){
+      this.w += Number(dw);
+      this._update();
+    }
+    _setAngleInternal(w){
+      this.w = Number(w);
+      this._update();
+    }
+    toString(){
+      return `Rechteck(x=${this.x.toFixed(1)}, y=${this.y.toFixed(1)}, b=${this.b.toFixed(1)}, h=${this.h.toFixed(1)}, w=${this.w.toFixed(1)})`;
+    }
+  }
+
+  class Dreieck extends FormBase{
+    constructor(x=0,y=0,seitenlaenge=60,w=0, fill="lightblue", outline="black"){
+      super();
+      this._type = "Dreieck";
+      this.x=Number(x); this.y=Number(y);
+      this.a=Math.max(1, Number(seitenlaenge));
+      this.w=Number(w);
+      this.fill=fill; this.outline=outline;
+
+      this._el = svgPolygon(this._calcPointsStr(), this.fill, this.outline);
+      shapesG.appendChild(this._el);
+    }
+    _calcPoints(){
+      const R = this.a / Math.sqrt(3);
+      const base = [90,210,330];
+      const pts = [];
+      for(const ang of base){
+        const rad = (this.w + ang) * Math.PI/180;
+        const wx = this.x + R * Math.cos(rad);
+        const wy = this.y + R * Math.sin(rad);
+        const {cx,cy} = worldToCanvas(wx,wy);
+        pts.push([cx,cy]);
+      }
+      return pts;
+    }
+    _calcPointsStr(){
+      return this._calcPoints().map(([x,y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+    }
+    _update(){ this._el.setAttribute("points", this._calcPointsStr()); }
+    bewege(dx,dy){
+      this._checkGroup();
+      this.x += Number(dx); this.y += Number(dy);
+      this._update();
+    }
+    setzeFuellfarbe(farbe){
+      this._checkGroup();
+      this.fill = String(farbe);
+      this._el.setAttribute("fill", this.fill);
+    }
+    setzeRandfarbe(farbe){
+      this._checkGroup();
+      this.outline = String(farbe);
+      this._el.setAttribute("stroke", this.outline);
+    }
+    setzePosition(x,y){
+      this._checkGroup();
+      this.x = Number(x); this.y = Number(y);
+      this._update();
+    }
+    setzeSeitenlaenge(a){
+      this._checkGroup();
+      this.a = Math.max(1, Number(a));
+      this._update();
+    }
+    aendereSeitenlaenge(da){
+      this._checkGroup();
+      this.a = Math.max(1, this.a + Number(da));
+      this._update();
+    }
+    setzeWinkel(w){
+      this._checkGroup();
+      this.w = Number(w);
+      this._update();
+    }
+    aendereWinkel(dw){
+      this._checkGroup();
+      this.w += Number(dw);
+      this._update();
+    }
+    _setPositionInternal(x,y){
+      this.x = Number(x); this.y = Number(y);
+      this._update();
+    }
+    _addAngleInternal(dw){
+      this.w += Number(dw);
+      this._update();
+    }
+    _setAngleInternal(w){
+      this.w = Number(w);
+      this._update();
+    }
+    toString(){
+      return `Dreieck(x=${this.x.toFixed(1)}, y=${this.y.toFixed(1)}, a=${this.a.toFixed(1)}, w=${this.w.toFixed(1)})`;
+    }
+  }
+
+  class Gruppe extends FormBase{
+    constructor(...objs){
+      super();
+      this._type = "Gruppe";
+      if(objs.length < 2) throw new Error("Gruppe braucht mindestens 2 Objekte.");
+      for(const o of objs){
+        if(!(o instanceof FormBase)) throw new Error("In eine Gruppe dürfen nur Zeichenobjekte (Kreis/Rechteck/Dreieck/Gruppe)");
+        if(o instanceof Gruppe) throw new Error("Gruppen in Gruppen sind in dieser Version nicht erlaubt (zu fehleranfällig).");
+      }
+      this.members = [...objs];
+      this.x = this.members.reduce((s,o)=>s+o.x,0)/this.members.length;
+      this.y = this.members.reduce((s,o)=>s+o.y,0)/this.members.length;
+      this.w = 0;
+
+      this._rel = [];
+      for(const o of this.members){
+        const dx = o.x - this.x;
+        const dy = o.y - this.y;
+        const baseAngle = ("w" in o) ? o.w : null;
+        this._rel.push([o, dx, dy, baseAngle]);
+        o._gruppe = this;
+      }
+
+      this._marker = document.createElementNS("http://www.w3.org/2000/svg","circle");
+      this._marker.setAttribute("r", 4);
+      this._marker.setAttribute("fill","none");
+      this._marker.setAttribute("stroke","gray");
+      this._marker.setAttribute("stroke-dasharray","2 2");
+      markersG.appendChild(this._marker);
+      this._updateMarker();
+    }
+    _updateMarker(){
+      const {cx,cy} = worldToCanvas(this.x,this.y);
+      this._marker.setAttribute("cx", cx);
+      this._marker.setAttribute("cy", cy);
+    }
+    _applyTransform(){
+      const rad = this.w * Math.PI/180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      for(const [o,dx,dy,baseAngle] of this._rel){
+        const rx = dx*cos - dy*sin;
+        const ry = dx*sin + dy*cos;
+        o._setPositionInternal(this.x + rx, this.y + ry);
+        if(baseAngle !== null){
+          o._setAngleInternal(baseAngle + this.w);
+        }
+      }
+      this._updateMarker();
+    }
+    bewege(dx,dy){
+      this.x += Number(dx); this.y += Number(dy);
+      this._applyTransform();
+    }
+    setzePosition(x,y){
+      this.x = Number(x); this.y = Number(y);
+      this._applyTransform();
+    }
+    setzeWinkel(w){
+      this.w = Number(w);
+      this._applyTransform();
+    }
+    aendereWinkel(dw){
+      this.w += Number(dw);
+      this._applyTransform();
+    }
+    aufloesen(){
+      for(const o of this.members){ o._gruppe = null; }
+      this._marker.remove();
+      return this.members;
+    }
+    toString(){
+      return `Gruppe(x=${this.x.toFixed(1)}, y=${this.y.toFixed(1)}, w=${this.w.toFixed(1)}, members=${this.members.length})`;
+    }
+  }
+
+  // -----------------------------
+  // Objektverwaltung
+  // -----------------------------
+  const env = Object.create(null);
+  const objekte = new Map();
+
+  function istZeichnungsobjekt(v){
+    return v instanceof Kreis || v instanceof Rechteck || v instanceof Dreieck || v instanceof Gruppe;
+  }
+
+  function aktualisiereObjektliste(){
+    objekte.clear();
+    for(const [k,v] of Object.entries(env)){
+      if(istZeichnungsobjekt(v)){
+        objekte.set(k,v);
+      }
+    }
+    baueObjekteMenu();
+    updateHelpObjectSelect();
+  }
+
+  // -----------------------------
+  // Reset
+  // -----------------------------
+  function reset(){
+    shapesG.innerHTML = "";
+    markersG.innerHTML = "";
+    drawAxes();
+
+    for(const k of Object.keys(env)){
+      const v = env[k];
+      if(istZeichnungsobjekt(v)) delete env[k];
+    }
+    if(RESET_LEERT_HISTORY) historyClear();
+
+    aktualisiereObjektliste();
+    log(">>> reset()");
+    log("Alles zurückgesetzt.");
+  }
+
+  // -----------------------------
+  // Import / Export
+  // -----------------------------
+  
+  function sanitizeFilename(name, fallback){
+    let s = String(name ?? "").trim();
+    if(!s) s = fallback;
+    // problematische Zeichen ersetzen
+    s = s.replace(/[<>:"/\\|?*\x00-\x1F]/g, "_");
+    s = s.replace(/\s+/g, " ").trim();
+    return s || fallback;
+  }
+
+  function ensureExtension(filename, extWithDot){
+    const name = String(filename ?? "").trim();
+    if(!name) return extWithDot.startsWith(".") ? `datei${extWithDot}` : `datei.${extWithDot}`;
+    const ext = extWithDot.startsWith(".") ? extWithDot : `.${extWithDot}`;
+    return name.toLowerCase().endsWith(ext.toLowerCase()) ? name : name + ext;
+  }
+
+  async function frageDateiname(defaultName, label = "Dateiname:"){
+    const vorgeschlagen = sanitizeFilename(defaultName, "datei");
+    const eingabe = window.prompt(label, vorgeschlagen);
+    if(eingabe === null) return null; // Abbruch
+    return sanitizeFilename(eingabe, vorgeschlagen);
+  }
+
+  async function saveBlobWithDialog(blob, defaultFilename, mime, pickerOptions = {}){
+    const finalName = sanitizeFilename(defaultFilename, "datei");
+
+    // Versuch 1: echter Speichern-unter-Dialog mit Dateiname + Speicherort
+    if("showSaveFilePicker" in window){
+      try{
+        const handle = await window.showSaveFilePicker({
+          suggestedName: finalName,
+          types: pickerOptions.types || [{
+            description: "Datei",
+            accept: { [mime]: [".txt"] }
+          }],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        return { saved: true, filename: handle.name || finalName, mode: "picker" };
+      }catch(err){
+        // Abbruch durch Benutzer: sauber aussteigen
+        if(err && err.name === "AbortError"){
+          return { saved: false, aborted: true };
+        }
+        // Sonst Fallback auf normalen Download
+      }
+    }
+
+    // Versuch 2: normaler Dateiname per prompt, dann Download-Attribut
+    const chosen = await frageDateiname(finalName, "Dateiname:");
+    if(chosen === null) return { saved: false, aborted: true };
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = chosen;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
+    return { saved: true, filename: chosen, mode: "download" };
+  }
+
+  async function saveTextWithDialog(text, defaultFilename, mime, pickerOptions = {}){
+    const blob = new Blob([text], { type: mime });
+    return await saveBlobWithDialog(blob, defaultFilename, mime, pickerOptions);
+  }
+
+  function buildExportSvgString(){
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("xmlns","http://www.w3.org/2000/svg");
+    svg.setAttribute("width", String(CANVAS_W));
+    svg.setAttribute("height", String(CANVAS_H));
+    svg.setAttribute("viewBox", `0 0 ${CANVAS_W} ${CANVAS_H}`);
+
+    const bg = document.createElementNS("http://www.w3.org/2000/svg","rect");
+    bg.setAttribute("x","0");
+    bg.setAttribute("y","0");
+    bg.setAttribute("width", String(CANVAS_W));
+    bg.setAttribute("height", String(CANVAS_H));
+    bg.setAttribute("fill","white");
+    svg.appendChild(bg);
+
+    if(axesVisible){
+      svg.appendChild(axesG.cloneNode(true));
+    }
+    svg.appendChild(shapesG.cloneNode(true));
+
+    const xml = new XMLSerializer().serializeToString(svg);
+    const header = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- Export: ${FILE_MAGIC} / SVG_V1 -->\n`;
+    return header + xml;
+  }
+
+  function canvasToBlob(canvas, type = "image/png", quality){
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if(blob) resolve(blob);
+        else reject(new Error("PNG-Erzeugung fehlgeschlagen."));
+      }, type, quality);
+    });
+  }
+  
+  
+  async function exportiere(pfadIgnored){
+    const defaultName = ensureExtension(pfadIgnored || "zeichnung.zcmd", ".zcmd");
+
+    const lines = [];
+    lines.push(`# ${FILE_MAGIC}`);
+    lines.push("# Exportierte Befehle (Zeichenprogramm)");
+    lines.push("# Kommentare beginnen mit #");
+    lines.push("");
+    for(const h of history) lines.push(h);
+    const content = lines.join("\n");
+
+    const result = await saveTextWithDialog(content, defaultName, "text/plain", {
+      types: [{
+        description: "Zeichenprogramm-Datei",
+        accept: { "text/plain": [".zcmd", ".txt"] }
+      }]
+    });
+
+    if(result.saved){
+      log(`Exportiert: ${result.filename}`);
+    }else if(result.aborted){
+      log("Export abgebrochen.");
+    }
+  }
+  function stripBOM(s){
+    // Falls eine Datei mit UTF-8-BOM gespeichert wurde
+    return s && s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s;
+  }
+
+  async function importiereFromText(text){
+    text = stripBOM(String(text ?? ""));
+    const lines = text.split(/\r?\n/);
+
+    let firstNonEmpty = null;
+    for(const line of lines){
+      const s = stripBOM(line).trim();
+      if(!s) continue;
+      firstNonEmpty = s;
+      break;
+    }
+    if(firstNonEmpty !== `# ${FILE_MAGIC}`){
+      throw new Error("Dateityp passt nicht. (Signatur fehlt/ist falsch)");
+    }
+
+    log("Import startet…");
+    for(const line of lines){
+      const s0 = stripBOM(line);
+      const s = s0.trim();
+      if(!s || s.startsWith("#")) continue;
+
+      // Wichtig: Import soll Export wieder ermöglichen -> history übernehmen
+      runLine(s, { recordHistory: IMPORT_SCHREIBT_IN_HISTORY, echo: true, fromImport: true });
+    }
+    log("Import fertig.");
+  }
+
+  // -----------------------------
+  // SVG Export
+  // -----------------------------
+  async function exportiereSVG(pfadIgnored){
+    const defaultName = ensureExtension(pfadIgnored || "zeichnung.svg", ".svg");
+    const svgText = buildExportSvgString();
+
+    const result = await saveTextWithDialog(svgText, defaultName, "image/svg+xml", {
+      types: [{
+        description: "SVG-Grafik",
+        accept: { "image/svg+xml": [".svg"] }
+      }]
+    });
+
+    if(result.saved){
+      log(`SVG exportiert: ${result.filename}`);
+    }else if(result.aborted){
+      log("SVG-Export abgebrochen.");
+    }
+  }
+
+  async function exportierePNG(pfadIgnored){
+    const defaultName = ensureExtension(pfadIgnored || "zeichnung.png", ".png");
+    const svgText = buildExportSvgString();
+
+    const svgBlob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
+    const svgUrl = URL.createObjectURL(svgBlob);
+
+    try{
+      const img = new Image();
+
+      await new Promise((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("SVG konnte nicht als Bild geladen werden."));
+        img.src = svgUrl;
+      });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = CANVAS_W;
+      canvas.height = CANVAS_H;
+
+      const ctx = canvas.getContext("2d");
+      if(!ctx) throw new Error("Canvas-Kontext konnte nicht erzeugt werden.");
+
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.drawImage(img, 0, 0, CANVAS_W, CANVAS_H);
+
+      const pngBlob = await canvasToBlob(canvas, "image/png");
+
+      const result = await saveBlobWithDialog(pngBlob, defaultName, "image/png", {
+        types: [{
+          description: "PNG-Bild",
+          accept: { "image/png": [".png"] }
+        }]
+      });
+
+      if(result.saved){
+        log(`PNG exportiert: ${result.filename}`);
+      }else if(result.aborted){
+        log("PNG-Export abgebrochen.");
+      }
+    } finally {
+      URL.revokeObjectURL(svgUrl);
+    }
+  }
+
+  function downloadText(text, filename, mime){
+    const blob = new Blob([text], {type: mime});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // -----------------------------
+  // Mini-Interpreter
+  // -----------------------------
+  function splitArgs(argString){
+    const args = [];
+    let cur = "";
+    let inStr = false;
+    let quote = "";
+    let depth = 0;
+
+    for(let i=0;i<argString.length;i++){
+      const ch = argString[i];
+      if(inStr){
+        cur += ch;
+        if(ch === quote && argString[i-1] !== "\\"){
+          inStr = false;
+          quote = "";
+        }
+        continue;
+      }
+      if(ch === '"' || ch === "'"){
+        inStr = true;
+        quote = ch;
+        cur += ch;
+        continue;
+      }
+      if(ch === "(") depth++;
+      if(ch === ")") depth--;
+      if(ch === "," && depth === 0){
+        args.push(cur.trim());
+        cur = "";
+      }else{
+        cur += ch;
+      }
+    }
+    if(cur.trim() !== "") args.push(cur.trim());
+    return args;
+  }
+
+  function parseValue(token){
+    const t = token.trim();
+    if(t === "") return undefined;
+
+    if((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))){
+      return t.slice(1,-1).replace(/\\"/g,'"').replace(/\\'/g,"'");
+    }
+    if(t === "true") return true;
+    if(t === "false") return false;
+    if(/^[+-]?\d+(\.\d+)?$/.test(t)) return Number(t);
+    if(t in env) return env[t];
+    throw new Error(`Unbekannter Name/Token: ${t}`);
+  }
+
+  function executeLine(code){
+    const s = code.trim();
+    if(!s) return;
+
+    let m = s.match(/^([A-Za-z_]\w*)\s*=\s*(.+)$/);
+    if(m){
+      const name = m[1];
+      const rhs = m[2].trim();
+      const created = evalRhs(rhs);
+      env[name] = created;
+      return created;
+    }
+
+    m = s.match(/^([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\((.*)\)\s*$/);
+    if(m){
+      const objName = m[1], method = m[2], argStr = m[3];
+      if(!(objName in env)) throw new Error(`Name '${objName}' existiert nicht.`);
+      const obj = env[objName];
+      if(!obj || typeof obj[method] !== "function") throw new Error(`'${objName}' hat keine Methode '${method}()'.`);
+      const args = (argStr.trim() === "") ? [] : splitArgs(argStr).map(parseValue);
+      return obj[method](...args);
+    }
+
+    m = s.match(/^([A-Za-z_]\w*)\s*\((.*)\)\s*$/);
+    if(m){
+      const fnName = m[1], argStr = m[2];
+      if(!(fnName in env)) throw new Error(`Funktion '${fnName}' existiert nicht.`);
+      const fn = env[fnName];
+      if(typeof fn !== "function") throw new Error(`'${fnName}' ist keine Funktion.`);
+      const args = (argStr.trim() === "") ? [] : splitArgs(argStr).map(parseValue);
+      return fn(...args);
+    }
+
+    if(s in env) return env[s];
+    throw new Error("Syntax nicht erkannt.");
+  }
+
+  function evalRhs(rhs){
+    let m = rhs.match(/^([A-Za-z_]\w*)\s*\((.*)\)\s*$/);
+    if(!m) return parseValue(rhs);
+
+    const fnName = m[1];
+    const argStr = m[2].trim();
+    const args = (argStr === "") ? [] : splitArgs(argStr).map(parseValue);
+
+    if(fnName === "Kreis") return new Kreis(...args);
+    if(fnName === "Rechteck") return new Rechteck(...args);
+    if(fnName === "Dreieck") return new Dreieck(...args);
+    if(fnName === "Gruppe") return new Gruppe(...args);
+
+    if(fnName in env && typeof env[fnName] === "function"){
+      return env[fnName](...args);
+    }
+    throw new Error(`Unbekannter Aufruf: ${fnName}()`);
+  }
+
+  // -----------------------------
+  // Einheitlicher Runner (Manuell + Import)
+  // -----------------------------
+  function runLine(code, {recordHistory=true, echo=true} = {}){
+    const s = (code ?? "").trim();
+    if(!s) return;
+
+    if(echo) log(">>> " + s);
+    if(recordHistory) historyAdd(s);
+
+    try{
+      const result = executeLine(s);
+      if(result !== undefined && result !== null){
+        if(typeof result === "object" && result?.toString) log(String(result));
+        else log(String(result));
+      }
+    }catch(err){
+      if(err instanceof GesperrtInGruppe){
+        log("Fehler: " + err.message);
+      }else{
+        log("Fehler: " + (err?.message ?? String(err)));
+      }
+    }
+    aktualisiereObjektliste();
+  }
+
+  function runCommandFromEntry(){
+    const s = (entry.value ?? "").trim();
+    if(!s) return;
+    entry.value = "";
+    runLine(s, {recordHistory:true, echo:true});
+  }
+
+  entry.addEventListener("keydown", (e) => {
+    if(e.key === "Enter"){
+      e.preventDefault();
+      runCommandFromEntry();
+    }
+  });
+  btnRun.addEventListener("click", () => runCommandFromEntry());
+
+  // -----------------------------
+  // Log einklappen
+  // -----------------------------
+  function setLogCollapsed(collapsed){
+    logPanel.classList.toggle("collapsed", collapsed);
+    btnToggleLog.setAttribute("aria-expanded", String(!collapsed));
+    btnToggleLog.textContent = collapsed ? "Log anzeigen" : "Log einklappen";
+  }
+
+  btnToggleLog.addEventListener("click", () => {
+    setLogCollapsed(!logPanel.classList.contains("collapsed"));
+  });
+
+  if(window.matchMedia && window.matchMedia("(max-width: 520px)").matches){
+    setLogCollapsed(true);
+  }
+
+  // -----------------------------
+  // Objektkarte (Inspektor)
+  // -----------------------------
+  const cardBackdrop = $("#cardBackdrop");
+  const cardTable = $("#cardTable");
+  const cardTitle = $("#cardTitle");
+  $("#cardClose").addEventListener("click", () => closeModal(cardBackdrop));
+  cardBackdrop.addEventListener("click", (e) => { if(e.target === cardBackdrop) closeModal(cardBackdrop); });
+
+  function showObjektkarte(name){
+    aktualisiereObjektliste();
+    if(!objekte.has(name)){
+      alert(`Objekt '${name}' existiert nicht mehr.`);
+      return;
+    }
+    const obj = objekte.get(name);
+    cardTitle.textContent = `Objektkarte – ${name}`;
+    cardTable.innerHTML = "";
+
+    function addRow(label, value){
+      const tr = document.createElement("tr");
+      const td1 = document.createElement("td");
+      const td2 = document.createElement("td");
+      td1.textContent = label;
+      td2.textContent = value;
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      cardTable.appendChild(tr);
+    }
+
+    addRow("Name", name);
+    addRow("Klasse", obj._type ?? obj.constructor?.name ?? "Objekt");
+
+    if("x" in obj && "y" in obj){
+      addRow("x", Number(obj.x).toFixed(1));
+      addRow("y", Number(obj.y).toFixed(1));
+    }
+
+    if(obj instanceof Kreis){
+      addRow("Radius", Number(obj.r).toFixed(1));
+      addRow("Füllfarbe", String(obj.fill));
+      addRow("Randfarbe", String(obj.outline));
+      addRow("In Gruppe", obj._gruppe ? "ja" : "nein");
+    }else if(obj instanceof Rechteck){
+      addRow("Breite", Number(obj.b).toFixed(1));
+      addRow("Höhe", Number(obj.h).toFixed(1));
+      addRow("Winkel", `${Number(obj.w).toFixed(1)}°`);
+      addRow("Füllfarbe", String(obj.fill));
+      addRow("Randfarbe", String(obj.outline));
+      addRow("In Gruppe", obj._gruppe ? "ja" : "nein");
+    }else if(obj instanceof Dreieck){
+      addRow("Seitenlänge", Number(obj.a).toFixed(1));
+      addRow("Winkel", `${Number(obj.w).toFixed(1)}°`);
+      addRow("Füllfarbe", String(obj.fill));
+      addRow("Randfarbe", String(obj.outline));
+      addRow("In Gruppe", obj._gruppe ? "ja" : "nein");
+    }else if(obj instanceof Gruppe){
+      addRow("Gruppenwinkel", `${Number(obj.w).toFixed(1)}°`);
+      addRow("Mitglieder", String(obj.members.length));
+
+      const names = [];
+      for(const [k,v] of Object.entries(env)){
+        if(obj.members.includes(v)) names.push(k);
+      }
+      names.sort();
+      addRow("Mitgliedsnamen", names.length ? names.join(", ") : "(unbenannt)");
+      addRow("Hinweis", "Einzelobjekte sind gesperrt");
+    }
+
+    openModal(cardBackdrop);
+  }
+
+  function openModal(backdrop){
+    backdrop.classList.add("open");
+    backdrop.setAttribute("aria-hidden","false");
+  }
+  function closeModal(backdrop){
+    backdrop.classList.remove("open");
+    backdrop.setAttribute("aria-hidden","true");
+  }
+
+  // -----------------------------
+  // Hilfe
+  // -----------------------------
+  const helpBackdrop = $("#helpBackdrop");
+  const helpTopic = $("#helpTopic");
+  const helpObject = $("#helpObject");
+  const helpInfo = $("#helpInfo");
+  const helpCmds = $("#helpCmds");
+
+  $("#helpClose").addEventListener("click", () => closeModal(helpBackdrop));
+  helpBackdrop.addEventListener("click", (e) => { if(e.target === helpBackdrop) closeModal(helpBackdrop); });
+
+  function updateHelpObjectSelect(){
+    const current = helpObject.value;
+    helpObject.innerHTML = "";
+    const names = [...objekte.keys()].sort();
+    if(names.length === 0){
+      const opt = document.createElement("option");
+      opt.textContent = "(keins)";
+      helpObject.appendChild(opt);
+      return;
+    }
+    for(const n of names){
+      const opt = document.createElement("option");
+      opt.value = n;
+      opt.textContent = n;
+      helpObject.appendChild(opt);
+    }
+    if(names.includes(current)) helpObject.value = current;
+  }
+
+  function setEntry(text){
+    entry.value = text;
+    entry.focus();
+  }
+
+  function cmdsFuerKreis(varname){
+    return [
+      `${varname} = Kreis()`,
+      `${varname}.bewege(100, 50)`,
+      `${varname}.setzeFuellfarbe("red")`,
+      `${varname}.setzeRandfarbe("black")`,
+      `${varname}.aendereRadius(10)`,
+      `${varname}.setzeRadius(30)`,
+      `${varname}.setzePosition(-80, 20)`,
+    ];
+  }
+  function cmdsFuerRechteck(varname){
+    return [
+      `${varname} = Rechteck()`,
+      `${varname}.bewege(80, 20)`,
+      `${varname}.setzePosition(-60, 10)`,
+      `${varname}.setzeBreite(120)`,
+      `${varname}.setzeHoehe(60)`,
+      `${varname}.aendereWinkel(15)`,
+      `${varname}.setzeWinkel(45)`,
+      `${varname}.setzeFuellfarbe("lightblue")`,
+      `${varname}.setzeRandfarbe("black")`,
+    ];
+  }
+  function cmdsFuerDreieck(varname){
+    return [
+      `${varname} = Dreieck()`,
+      `${varname}.bewege(60, 40)`,
+      `${varname}.setzePosition(-40, 30)`,
+      `${varname}.setzeSeitenlaenge(80)`,
+      `${varname}.aendereSeitenlaenge(10)`,
+      `${varname}.aendereWinkel(20)`,
+      `${varname}.setzeWinkel(0)`,
+      `${varname}.setzeFuellfarbe("orange")`,
+      `${varname}.setzeRandfarbe("black")`,
+    ];
+  }
+  function cmdsFuerGruppe(varname){
+    return [
+      `# Beispiel: erst Objekte erstellen, dann gruppieren`,
+      `k1 = Kreis()`,
+      `r1 = Rechteck(120, 40, 90, 40, 0)`,
+      `d1 = Dreieck(-120, -20, 35, 0)`,
+      `${varname} = Gruppe(k1, r1, d1)`,
+      `${varname}.bewege(80, 0)`,
+      `${varname}.aendereWinkel(30)`,
+      `${varname}.setzePosition(0, 0)`,
+      `${varname}.aufloesen()`,
+    ];
+  }
+
+  function fillHelp(){
+    aktualisiereObjektliste();
+    const t = helpTopic.value;
+    const objName = helpObject.value;
+    const obj = objekte.get(objName);
+
+    helpCmds.innerHTML = "";
+
+    let cmds = [];
+    if(t === "Objekt"){
+      if(!obj){
+        helpInfo.textContent = "Objekt: Wähle oben ein vorhandenes Objekt aus (z. B. k1 / r1 / d1 / g1).";
+        cmds = [
+          `k1 = Kreis()`,
+          `r1 = Rechteck()`,
+          `d1 = Dreieck()`,
+          `achsenUmschalten()`,
+          `reset()`,
+        ];
+      }else{
+        helpInfo.textContent = `Objekt: Beispiele passend zu '${objName}' (${obj._type}).`;
+        if(obj instanceof Kreis) cmds = cmdsFuerKreis(objName).slice(1);
+        else if(obj instanceof Rechteck) cmds = cmdsFuerRechteck(objName).slice(1);
+        else if(obj instanceof Dreieck) cmds = cmdsFuerDreieck(objName).slice(1);
+        else if(obj instanceof Gruppe) cmds = [
+          `${objName}.bewege(50, 0)`,
+          `${objName}.aendereWinkel(15)`,
+          `${objName}.setzePosition(0, 0)`,
+          `${objName}.aufloesen()`,
+        ];
+      }
+    } else if(t === "Kreis"){
+      helpInfo.textContent = "Kreis: Mittelpunkt (x,y), Radius r, Farben.";
+      const v = (obj instanceof Kreis) ? objName : "k1";
+      cmds = cmdsFuerKreis(v);
+    } else if(t === "Rechteck"){
+      helpInfo.textContent = "Rechteck: Mittelpunkt (x,y), Breite b, Höhe h, Winkel w (Grad).";
+      const v = (obj instanceof Rechteck) ? objName : "r1";
+      cmds = cmdsFuerRechteck(v);
+    } else if(t === "Dreieck"){
+      helpInfo.textContent = "Dreieck: Mittelpunkt (x,y), Größe s, Winkel w (Grad).";
+      const v = (obj instanceof Dreieck) ? objName : "d1";
+      cmds = cmdsFuerDreieck(v);
+    } else if(t === "Gruppe"){
+      helpInfo.textContent = "Gruppe: mehrere Objekte gemeinsam bewegen/rotieren; Einzelobjekte sind gesperrt.";
+      const v = (obj instanceof Gruppe) ? objName : "g1";
+      cmds = cmdsFuerGruppe(v);
+    } else {
+      helpInfo.textContent = "Allgemein: Reset, Achsen, Log, Export (zcmd / SVG / PNG).";
+      cmds = [
+        `reset()`,
+        `achsenUmschalten()`,
+        `log("Hallo!")`,
+        `exportiere("zeichnung.zcmd")`,
+        `exportiereSVG("zeichnung.svg")`,
+		`exportierePNG("zeichnung.png")`,
+      ];
+    }
+
+    for(const c of cmds){
+      const li = document.createElement("li");
+      li.textContent = c;
+      li.addEventListener("click", () => setEntry(c));
+      helpCmds.appendChild(li);
+    }
+  }
+
+  function showHelp(){
+    aktualisiereObjektliste();
+    updateHelpObjectSelect();
+    fillHelp();
+    openModal(helpBackdrop);
+  }
+
+  helpTopic.addEventListener("change", fillHelp);
+  helpObject.addEventListener("change", fillHelp);
+
+  // -----------------------------
+  // Objekte-Menü
+  // -----------------------------
+  const objekteDropdown = $("#objekteDropdown");
+
+  function baueObjekteMenu(){
+    while(objekteDropdown.children.length > 3){
+      objekteDropdown.removeChild(objekteDropdown.lastChild);
+    }
+
+    const names = [...objekte.keys()].sort();
+    if(names.length === 0){
+      const btn = document.createElement("button");
+      btn.type="button";
+      btn.textContent="(keine Objekte)";
+      btn.className="disabled";
+      objekteDropdown.appendChild(btn);
+      return;
+    }
+
+    for(const name of names){
+      const btn = document.createElement("button");
+      btn.type="button";
+      btn.textContent = name;
+      btn.addEventListener("click", () => showObjektkarte(name));
+      objekteDropdown.appendChild(btn);
+    }
+  }
+
+  $("#btnObjRefresh").addEventListener("click", () => aktualisiereObjektliste());
+  $("#btnObjReset").addEventListener("click", () => reset());
+
+  // -----------------------------
+  // Menü Dropdown Verhalten
+  // -----------------------------
+  function closeAllDropdowns(){
+    document.querySelectorAll(".dropdown.open").forEach(d => d.classList.remove("open"));
+  }
+
+  document.querySelectorAll(".menu > button").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const drop = btn.parentElement.querySelector(".dropdown");
+      const isOpen = drop.classList.contains("open");
+      closeAllDropdowns();
+      if(!isOpen) drop.classList.add("open");
+    });
+  });
+
+  document.addEventListener("click", () => closeAllDropdowns());
+  document.addEventListener("keydown", (e) => {
+    if(e.key === "Escape") closeAllDropdowns();
+  });
+
+  // -----------------------------
+  // Datei-Menü Aktionen
+  // -----------------------------
+  $("#btnReset").addEventListener("click", () => reset());
+  $("#btnAxes").addEventListener("click", () => achsenUmschalten());
+  $("#btnHelp").addEventListener("click", () => showHelp());
+
+  $("#btnSaveAs").addEventListener("click", async () => {
+    await exportiere("zeichnung.zcmd");
+  });
+
+  const fileImport = $("#fileImport");
+  $("#btnImport").addEventListener("click", () => {
+    const ok = confirm("Beim Import wird die aktuelle Zeichnung überschrieben (reset).\n\nMöchtest du fortfahren?");
+    if(!ok){
+      log("Import abgebrochen.");
+      return;
+    }
+    fileImport.value = "";
+    fileImport.click();
+  });
+
+  fileImport.addEventListener("change", async () => {
+    const file = fileImport.files?.[0];
+    if(!file) return;
+    try{
+      const text = await file.text();
+      reset();
+      await importiereFromText(text);
+    }catch(e){
+      alert("Fehler beim Import: " + (e?.message ?? String(e)));
+    }
+  });
+
+  $("#btnExportSvg").addEventListener("click", async () => {
+    await exportiereSVG("zeichnung.svg");
+  });
+  
+  $("#btnExportPng").addEventListener("click", async () => {
+     await exportierePNG("zeichnung.png");
+   });
+
+  // F1 Hilfe
+  document.addEventListener("keydown", (e) => {
+    if(e.key === "F1"){
+      e.preventDefault();
+      showHelp();
+    }
+  });
+
+  // -----------------------------
+  // env initialisieren (API)
+  // -----------------------------
+  env.Kreis = (...args) => new Kreis(...args);
+  env.Rechteck = (...args) => new Rechteck(...args);
+  env.Dreieck = (...args) => new Dreieck(...args);
+  env.Gruppe = (...args) => new Gruppe(...args);
+  env.log = (msg) => log(String(msg));
+  env.reset = () => reset();
+  env.exportiere = async (pfad) => await exportiere(pfad);
+  env.exportiereSVG = async (pfad) => await exportiereSVG(pfad);
+  env.exportierePNG = async (pfad) => await exportierePNG(pfad);
+  env.achsen = (an) => achsen(an);
+  env.achsenUmschalten = () => achsenUmschalten();
+
+  // Boot
+  drawAxes();
+  log("Logbuch deiner Befehle:");
+  aktualisiereObjektliste();
+  entry.focus();
+
+})();
+</script>
+
+</body>
+</html>
